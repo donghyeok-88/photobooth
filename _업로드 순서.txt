@@ -1,0 +1,26 @@
+포토부스 APK 만들기 - GitHub 업로드 순서
+
+1. github.com 로그인 > 오른쪽 위 "+" > "New repository"
+   이름: photobooth / Private 선택 / 다른 옵션은 건드리지 않고 "Create repository"
+
+2. 새 저장소 화면의 "uploading an existing file" 링크 클릭
+
+3. 이 폴더(포토부스 키오스크 GitHub 업로드용)를 열고 Ctrl+A 로 전부 선택해서
+   브라우저 업로드 칸에 끌어다 놓기 > 아래 "Commit changes"
+   (이 "_업로드 순서.txt" 파일은 같이 올라가도 괜찮아요)
+
+4. 업로드 목록에 ".github" 폴더가 빠졌는지 확인
+   - 저장소 첫 화면에 .github 폴더가 보이면 → 5번으로
+   - 안 보이면 (숨김 폴더라 빠질 수 있어요):
+     "Add file" > "Create new file"
+     파일 이름 칸에: .github/workflows/build-apk.yml
+     내용: 이 폴더의 .github\workflows\build-apk.yml 을 메모장으로 열어 전부 복사·붙여넣기
+     > "Commit changes"
+
+5. 위쪽 "Actions" 탭 > "APK 만들기" 가 초록 체크가 될 때까지 3~5분 기다리기
+   (노란 원 = 진행 중, 빨간 X = 오류 → 오류 화면을 캡처해서 보여 주세요)
+
+6. 초록 체크된 항목 클릭 > 아래 "Artifacts" 의 photobooth-apk 다운로드
+   > 압축 풀면 photobooth.apk
+
+7. 태블릿 설치·프린터 연결은 "포토부스 키오스크\설치 및 연결 안내.txt" 3단계부터 보세요.
