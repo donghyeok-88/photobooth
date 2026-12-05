@@ -7,9 +7,6 @@ on:
 jobs:
   build:
     runs-on: ubuntu-latest
-    defaults:
-      run:
-        working-directory: "포토부스 키오스크 GitHub 업로드용"
     steps:
       - uses: actions/checkout@v5
 
@@ -26,4 +23,4 @@ jobs:
       - uses: actions/upload-artifact@v4
         with:
           name: photobooth-apk
-          path: "포토부스 키오스크 GitHub 업로드용/app/build/outputs/apk/release/*.apk"
+          path: app/build/outputs/apk/release/*.apk
