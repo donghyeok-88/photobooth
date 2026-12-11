@@ -52,7 +52,10 @@ video#cam.mirror{transform:scaleX(-1)}
 #frames .fcard:active canvas{transform:scale(.96)}
 #frames .fcard b{font-size:clamp(17px,2vw,24px)}
 #frames .fcard small{opacity:.7;font-size:clamp(13px,1.4vw,16px);margin-top:-8px}
-@media (orientation:portrait){#frames .fgrid{flex-wrap:wrap;row-gap:3vh}#frames .fcard{flex-basis:calc((100% - 2 * 1.6vw) / 3)}#frames .fcard .thumb,#frames .fcard canvas{max-height:30vh}}
+@media (orientation:portrait){#frames .fgrid{flex-wrap:wrap;row-gap:3vh}#frames .fcard{flex-basis:calc((100% - 1.6vw) / 2)}#frames .fcard .thumb,#frames .fcard canvas{max-height:30vh}}
+#frames .fnav{display:flex;gap:14px;justify-content:center;margin-top:1.5vh}
+#frames .fnav .bigbtn{min-width:0;padding:12px 30px}
+#frames .fpage{margin-top:1vh;font-size:clamp(13px,1.4vw,16px);opacity:.7;min-height:1.2em}
 #frames .fgrid.rows2{flex-wrap:wrap;row-gap:2.5vh}
 #frames .fgrid.rows2 .fcard .thumb,#frames .fgrid.rows2 .fcard canvas{max-height:29vh;height:auto}
 #frames .fgrid.rows2 .fcard .thumb{height:29vh}
@@ -181,7 +184,12 @@ video#cam.mirror{transform:scaleX(-1)}
     <div class="ftitle">프레임을 골라 주세요</div>
     <div class="fnote">미리보기는 컬러, 실제 출력은 흑백 영수증이에요</div>
     <div class="fgrid" id="frameGrid"></div>
-    <button class="bigbtn alt" id="framesBack" style="margin-top:1.5vh;padding:12px 30px">처음으로</button>
+    <div class="fnav">
+      <button class="bigbtn alt" id="framesPrev" type="button">← 이전 페이지</button>
+      <button class="bigbtn alt" id="framesBack" type="button">처음으로</button>
+      <button class="bigbtn" id="framesNext" type="button">다음 페이지 →</button>
+    </div>
+    <div class="fpage" id="framePageNo"></div>
   </div>
 
   <div id="count" class="layer" hidden>
@@ -626,15 +634,26 @@ $('idle').addEventListener('click', ()=>{
   if(!stream || !video.videoWidth){ startCamera(); return; }
   const list = enabledFrames();
   if(list.length<=1){ startShoot(list[0]||'basic'); return; }
-  clearTimers(); show('frames'); startLiveThumbs();
-  timers.push(setTimeout(()=>{ if(state==='frames') backToIdle(); }, 30000));
+  clearTimers(); framePage=0; buildThumbs(); show('frames'); startLiveThumbs();
+  armFramesTimeout();
 });
+function armFramesTimeout(){ clearTimers(); timers.push(setTimeout(()=>{ if(state==='frames') backToIdle(); }, 30000)); }
 $('framesBack').onclick = e => { e.stopPropagation(); backToIdle(); };
+$('framesPrev').onclick = e => { e.stopPropagation(); if(framePage>0){ framePage--; buildThumbs(); armFramesTimeout(); } };
+$('framesNext').onclick = e => { e.stopPropagation(); framePage++; buildThumbs(); armFramesTimeout(); };
 
-/* 프레임 고르는 화면: 손님 모습을 컬러로 넣어 실시간 미리보기 */
+/* 프레임 고르는 화면: 한 화면에 4개씩, 손님 모습을 컬러로 넣어 실시간 미리보기 */
+const FRAMES_PER_PAGE = 4;
+let framePage = 0;
 async function buildThumbs(){
-  const grid=$('frameGrid'), list=enabledFrames(), cnt=list.length; grid.innerHTML='';
-  grid.classList.toggle('rows2', cnt>6); grid.style.setProperty('--n', Math.max(1, cnt>6?Math.ceil(cnt/2):cnt));
+  const grid=$('frameGrid'), all=enabledFrames(), pages=Math.max(1, Math.ceil(all.length/FRAMES_PER_PAGE));
+  framePage=Math.max(0, Math.min(framePage, pages-1));
+  const list=all.slice(framePage*FRAMES_PER_PAGE, (framePage+1)*FRAMES_PER_PAGE);
+  grid.innerHTML=''; grid.classList.remove('rows2');
+  grid.style.setProperty('--n', Math.max(1, Math.min(FRAMES_PER_PAGE, all.length)));   // 마지막 쪽도 같은 크기
+  $('framesPrev').hidden = framePage===0;
+  $('framesNext').hidden = framePage>=pages-1;
+  $('framePageNo').textContent = pages>1 ? `${framePage+1} / ${pages}` : '';
   for(const id of list){
     const F=FRAMES[id], btn=document.createElement('button');
     btn.className='fcard'; btn.type='button'; btn.dataset.id=id;
