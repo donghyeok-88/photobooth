@@ -365,6 +365,10 @@ video#cam.mirror{transform:scaleX(-1)}
       </div>
 
       <h2>부가 기능 · 영수증에 넣기</h2>
+      <div class="card" style="margin-bottom:12px">
+        <label class="f"><span>절취선 아래 따로 자르기<small>운세·쿠폰·QR을 사진과 따로 잘라서 한 장 더 나오게 해요. 손님은 사진을 간직하고 쿠폰만 낼 수 있어요 (자동 절단일 때만)</small></span>
+          <select data-k="extraCut"><option value="1">따로 자르기</option><option value="0">한 장으로 이어서</option></select></label>
+      </div>
       <div class="card">
         <label class="f"><span>오늘의 운세<small>사진 아래에 운세 문구를 랜덤으로 넣어요</small></span>
           <select data-k="fortuneOn"><option value="0">끄기</option><option value="1">켜기</option></select></label>
@@ -438,7 +442,7 @@ const DEFAULTS = {
     '오늘의 행운 숫자는 7이에요','오늘 하루도 충분히 멋져요'].join('\n'),
   igOn:'0', igUrl:'https://www.instagram.com/', igText:'팔로우하고 사진 자랑해 주세요!',
   couponOn:'0', coupons:'음료 1잔 무료, 10\n소주 1병, 20', couponValid:'오늘 하루 · 직원에게 보여 주세요', couponLose:'1',
-  shareOn:'0', shareMin:30, wifiName:''
+  shareOn:'0', shareMin:30, wifiName:'', extraCut:'1'
 };
 // 프레임 종류: shots = 연속 촬영 장수, aspect = 사진 비율 (null이면 설정값)
 // card:true = 한 장 카드형 (80mm 용지: 사진 60×64mm, 용지 전체 약 100mm, 사진이 세로의 약 2/3)
@@ -530,10 +534,11 @@ function rollDay(){
 function dayRec(){ rollDay(); const k=todayKey(); return ST.hist[k] || (ST.hist[k]={s:0,p:0}); }
 function addShot(){ dayRec().s++; ST.shotsTotal=(ST.shotsTotal||0)+1; save('pb-stats',ST); }
 // 출력 n장 기록. 영수증 길이: 8점 = 1mm (+ 헤드~커터 여백 보정값)
-function addPrint(n, heightPx){
+function addPrint(n, heightPx, splitPieces=false){
   if(n<=0) return;
   dayRec().p+=n; ST.today+=n; ST.total+=n;
-  ST.paperMm=(ST.paperMm||0) + n*(heightPx/8 + (+S.topGap||0) + 1);
+  const pieces = (S.cut==='1' && S.extraCut!=='0' && splitPieces) ? 2 : 1;   // 따로 자르면 위 빈 여백이 한 번 더
+  ST.paperMm=(ST.paperMm||0) + n*(heightPx/8 + pieces*((+S.topGap||0) + 1));
   save('pb-stats',ST);
 }
 function monthPrints(){ const d=new Date(), pre=d.getFullYear()+'-'+(d.getMonth()+1)+'-'; let t=0; for(const [k,v] of Object.entries(ST.hist||{})) if(k.startsWith(pre)) t+=v.p||0; return t; }
@@ -544,7 +549,7 @@ let FAILED = [];
 try{ FAILED = JSON.parse(localStorage.getItem('pb-failed')||'[]'); if(!Array.isArray(FAILED)) FAILED=[]; }catch(e){ FAILED=[]; }
 function saveFailed(){ while(!save('pb-failed',FAILED) && FAILED.length>1) FAILED.shift(); }
 function addFailed(cv, number, copies, msg){
-  FAILED.push({id:Date.now().toString(36)+Math.random().toString(36).slice(2,5), number, copies, time:Date.now(), msg:msg||'', src:cv.toDataURL('image/png')});
+  FAILED.push({id:Date.now().toString(36)+Math.random().toString(36).slice(2,5), number, copies, time:Date.now(), msg:msg||'', src:cv.toDataURL('image/png'), split:cv._splitY||0});
   while(FAILED.length>10) FAILED.shift();
   saveFailed(); refreshBadge();
 }
@@ -827,7 +832,7 @@ async function doPrint(copies){
       $('status').textContent = n>1 ? `출력 중… (${i}/${n})` : '출력 중…';
       $('status2').textContent='잠시만 기다려 주세요';
     }, cvRest);
-    addPrint(res.done, cv.height);
+    addPrint(res.done, cv.height, cv._splitY>0);
     if(res.ok){
       $('status').textContent='출력 완료!';
       $('status2').textContent = (copies>1 ? `영수증 ${copies}장을 가져가세요 :)` : '영수증을 가져가세요 :)')
@@ -1406,6 +1411,7 @@ async function composeReceipt(cv, shotList, number, frameId='basic', opt={}){
     photo(shotList[0], 0, y, W, W/a); y+=W/a+24*sc;
     y=captions(y); y=meta(y);
   }
+  let splitAt=0;   // 사진과 부가 정보(쿠폰 등) 사이 자를 위치
   if(opt.extra) y=drawExtras(y+24*sc, opt.extra)-24*sc;
   DECO.ink='#000'; DECO.paper='#fff';
   const H=R(y+24*sc);
@@ -1422,7 +1428,7 @@ async function composeReceipt(cv, shotList, number, frameId='basic', opt={}){
     ctx.fillStyle='#fff'; ctx.fillRect(0,R(ey),W,R(1400*sc));
     ctx.textAlign='center'; ctx.textBaseline='alphabetic';
     const line=(yy)=>{ ctx.fillStyle=ink; for(let x=pad;x<W-pad;x+=14*sc) ctx.fillRect(R(x),R(yy),R(7*sc),Math.max(2,R(2*sc))); };
-    line(ey+8*sc); ey+=26*sc;
+    line(ey+8*sc); splitAt=R(ey+12*sc); ey+=26*sc;   // 절취선 바로 아래에서 자름
     if(ex.fortune){
       ctx.fillStyle=ink; ctx.font=font(800,20*sc); ctx.fillText('✦  오늘의 운세  ✦',cx,ey+20*sc); ey+=34*sc;
       ctx.font=font(700,28*sc);
@@ -1481,6 +1487,7 @@ async function composeReceipt(cv, shotList, number, frameId='basic', opt={}){
   cv.width=W; cv.height=H;
   const out=cv.getContext('2d',{willReadFrequently:!COLOR});
   out.drawImage(work,0,0,W,H,0,0,W,H);
+  cv._splitY = splitAt;
   if(!COLOR){ // 출력용: 완전 흑백
     const d=out.getImageData(0,0,W,H), p=d.data;
     for(let i=0;i<p.length;i+=4){ const v=p[i]<128?0:255; p[i]=p[i+1]=p[i+2]=v; p[i+3]=255; }
@@ -1540,23 +1547,32 @@ function buildEscPos(cv){
   // 시험 기능: 인쇄 전 종이 되감기 (칼~인쇄 헤드 사이 빈 종이를 되돌림). 지원 안 하는 프린터는 무시함
   // ESC 3 24 = 줄 간격 3mm(24점) → ESC e k = k줄 되감기 → ESC 2 = 줄 간격 원래대로
   const rw=Math.max(0,Math.min(15,+S.rewind||0));
-  if(S.cut==='1' && rw>0){ const k=Math.max(1,Math.round(rw/3)); out.push(0x1B,0x33,24, 0x1B,0x65,k, 0x1B,0x32); }
-  out.push(0x1B,0x61,0x01);                    // ESC a 1 가운데 정렬
+  const rewind=()=>{ if(S.cut==='1' && rw>0){ const k=Math.max(1,Math.round(rw/3)); out.push(0x1B,0x33,24, 0x1B,0x65,k, 0x1B,0x32); } };
   const CH=128;                                // 128줄씩 나눠 보내기 (프린터 버퍼 보호)
-  for(let y0=0;y0<H;y0+=CH){
-    const h=Math.min(CH,H-y0);
-    out.push(0x1D,0x76,0x30,0x00, bw&255, bw>>8, h&255, h>>8);   // GS v 0
-    for(let y=y0;y<y0+h;y++){
-      for(let bx=0;bx<bw;bx++){
-        let byte=0;
-        for(let k=0;k<8;k++){ const x=bx*8+k; if(x<W && px[(y*W+x)*4]<128) byte|=(0x80>>k); }
-        out.push(byte);
+  const rows=(ya,yb)=>{
+    for(let y0=ya;y0<yb;y0+=CH){
+      const h=Math.min(CH,yb-y0);
+      out.push(0x1D,0x76,0x30,0x00, bw&255, bw>>8, h&255, h>>8);   // GS v 0
+      for(let y=y0;y<y0+h;y++){
+        for(let bx=0;bx<bw;bx++){
+          let byte=0;
+          for(let k=0;k<8;k++){ const x=bx*8+k; if(x<W && px[(y*W+x)*4]<128) byte|=(0x80>>k); }
+          out.push(byte);
+        }
       }
     }
-  }
+  };
   // 자동 절단: GS V 66 0 = 그림 끝이 커터 위치에 올 때까지만 보낸 뒤 부분 절단 (불필요한 빈 용지 없음)
-  if(S.cut==='1') out.push(0x1D,0x56,0x42,0x00);
-  else out.push(0x1B,0x64,0x04);               // 자르지 않을 때는 손으로 뜯을 수 있게 4줄 내리기
+  const cut=()=>out.push(0x1D,0x56,0x42,0x00);
+  // 절취선(splitY) 아래 운세·쿠폰·QR은 따로 잘라서 한 장 더 (쿠폰만 떼어 쓰기)
+  const split = (S.cut==='1' && S.extraCut!=='0' && cv._splitY>0 && cv._splitY<H-8) ? cv._splitY : 0;
+  rewind(); out.push(0x1B,0x61,0x01);          // ESC a 1 가운데 정렬
+  if(split){ rows(0,split); cut(); rewind(); rows(split,H); cut(); }
+  else{
+    rows(0,H);
+    if(S.cut==='1') cut();
+    else out.push(0x1B,0x64,0x04);             // 자르지 않을 때는 손으로 뜯을 수 있게 4줄 내리기
+  }
   return new Uint8Array(out);
 }
 /* ---------- QR 코드 만들기 (인터넷 없이, 바이트 모드 · 오류 복원 M · 버전 1~10) ---------- */
@@ -1773,8 +1789,9 @@ function reprintFailed(list){
       if(!img){ continue; }
       const cv=document.createElement('canvas'); cv.width=img.naturalWidth; cv.height=img.naturalHeight;
       const x=cv.getContext('2d'); x.fillStyle='#fff'; x.fillRect(0,0,cv.width,cv.height); x.drawImage(img,0,0);
+      cv._splitY=f.split||0;   // 쿠폰 등은 다시 출력할 때도 따로 자름
       const res=await printCopies(cv, f.copies);
-      addPrint(res.done, cv.height);
+      addPrint(res.done, cv.height, cv._splitY>0);
       if(res.ok){ FAILED=FAILED.filter(x=>x.id!==f.id); okCnt++; }
       else { f.copies-=res.done; f.msg=res.msg; saveFailed(); renderFailList(); updStats(); msg('출력 실패: '+res.msg+' — 프린터 연결을 확인해 주세요'); return; }
     }
