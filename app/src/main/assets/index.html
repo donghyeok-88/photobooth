@@ -160,6 +160,15 @@ video#cam.mirror{transform:scaleX(-1)}
 #shareBox small{display:block;color:#666;font-size:clamp(12px,1.3vw,15px);margin-top:4px}
 #admin textarea{flex:1;font:inherit;font-size:15px;padding:8px 10px;border:1px solid #cfccc3;border-radius:8px;min-height:110px;resize:vertical;min-width:0}
 #admin .sub2{font-size:14px;color:#6a675f;padding:0 0 12px}
+#cpStats h3{font-size:15px;margin:14px 0 6px}
+#cpStats table{width:100%;border-collapse:collapse;font-size:15px}
+#cpStats th,#cpStats td{padding:7px 6px;border-bottom:1px solid #eeebe4;text-align:right;font-variant-numeric:tabular-nums}
+#cpStats th:first-child,#cpStats td:first-child{text-align:left}
+#cpStats th{color:#6a675f;font-weight:600;font-size:13px}
+#cpStats .bar{display:inline-block;height:8px;background:#161616;border-radius:4px;vertical-align:middle;margin-right:6px}
+#cpStats .log{max-height:220px;overflow:auto;font-size:14px;border:1px solid #eeebe4;border-radius:8px;padding:4px 10px}
+#cpStats .log div{padding:5px 0;border-bottom:1px dashed #eeebe4;display:flex;gap:10px}
+#cpStats .log code{font-family:ui-monospace,monospace;color:#444}
 #ssPrev{max-width:220px;max-height:130px;background:#000;border-radius:6px}
 
 #err{position:absolute;left:50%;bottom:3vh;transform:translateX(-50%);background:rgba(180,40,30,.92);color:#fff;padding:10px 18px;border-radius:10px;font-size:16px;z-index:25}
@@ -381,13 +390,21 @@ video#cam.mirror{transform:scaleX(-1)}
         <label class="f"><span>QR 옆 안내 문구</span><input type="text" data-k="igText" maxlength="30"></label>
       </div>
       <div class="card" style="margin-top:12px">
-        <label class="f"><span>랜덤 할인 쿠폰<small>출력할 때마다 추첨해서, 당첨되면 영수증에 쿠폰이 나와요 (여러 장 출력해도 첫 장에만)</small></span>
+        <label class="f"><span>랜덤 할인 쿠폰<small>쪽지 100장이 든 추첨함에서 한 장씩 뽑아요. 100명 중 정확히 적은 비율만큼 당첨되고, 다 뽑으면 자동으로 다시 채워요 (여러 장 출력해도 쿠폰은 첫 장에만)</small></span>
           <select data-k="couponOn"><option value="0">끄기</option><option value="1">켜기</option></select></label>
-        <label class="f"><span>쿠폰 종류와 확률(%)<small>한 줄에 하나씩 "이름, 확률". 합계가 100보다 작으면 나머지는 꽝</small></span><textarea data-k="coupons" style="min-height:80px"></textarea></label>
+        <label class="f"><span>쿠폰 종류와 비율(%)<small>한 줄에 하나씩 "이름, 비율". 예: "음료 1잔 무료, 10" = 100명 중 정확히 10명. 합계가 100보다 작으면 나머지는 꽝. 바꾸고 저장하면 추첨함이 새로 채워져요</small></span><textarea data-k="coupons" style="min-height:80px"></textarea></label>
         <div class="sub2" id="cpSum"></div>
         <label class="f"><span>쿠폰 사용 안내</span><input type="text" data-k="couponValid" maxlength="30"></label>
         <label class="f"><span>꽝일 때 문구 출력<small>"아쉽지만 꽝! 다음 기회에"를 넣을지</small></span>
           <select data-k="couponLose"><option value="1">넣기</option><option value="0">넣지 않기</option></select></label>
+      </div>
+      <h2>쿠폰 현황 · 통계</h2>
+      <div class="card">
+        <div id="cpStats"></div>
+        <div class="actions" style="margin:4px 0 14px">
+          <button class="btn" id="cpRefill" type="button">추첨함 다시 채우기 (확률 리셋)</button>
+          <button class="btn ghost" id="cpReset" type="button">쿠폰 통계 초기화</button>
+        </div>
       </div>
 
       <h2>부가 기능 · 컬러 사진 받기 (와이파이)</h2>
@@ -879,14 +896,44 @@ function parseCoupons(text){ // "이름, 확률" 줄 목록
   }
   return out;
 }
+/* 추첨함 방식: 100장(소수점 확률이 있으면 1000장) 쪽지를 넣고 한 장씩 뽑음.
+   → 100명 중 정확히 적은 비율만큼 당첨. 다 뽑으면 자동으로 다시 채움(다음 회차) */
+let DECK = load('pb-deck', {sig:'', size:0, total:0, left:{}, lose:0, round:0, got:{}, gotLose:0, start:0});
+// 쿠폰 누적 통계 (통계 초기화 이후): 당첨 수, 꽝 수, 최근 당첨 기록(쿠폰번호 확인용)
+if(!ST.cp || typeof ST.cp!=='object') ST.cp={win:{}, lose:0, since:Date.now(), log:[]};
+const deckSig = () => String(S.coupons||'').trim();
+function deckPlan(text){ // 쿠폰 목록 → 회차당 장수
+  const list=parseCoupons(text), dec=list.some(c=>Math.round(c.p)!==c.p), size=dec?1000:100, cnt={};
+  for(const c of list) cnt[c.name]=(cnt[c.name]||0)+Math.round(c.p*size/100);
+  const prizes=Object.values(cnt).reduce((t,n)=>t+n,0);
+  return {size, cnt, lose:Math.max(0,size-prizes), total:Math.max(size,prizes)};
+}
+function refillDeck(){
+  const pl=deckPlan(S.coupons);
+  DECK={sig:deckSig(), size:pl.size, total:pl.total, left:Object.assign({},pl.cnt), lose:pl.lose,
+    round:(DECK.round||0)+1, got:{}, gotLose:0, start:Date.now()};
+  save('pb-deck',DECK);
+}
+function deckLeft(){ return Object.values(DECK.left).reduce((t,n)=>t+n,0) + DECK.lose; }
+function drawFromDeck(){ // 남은 쪽지 중 하나를 고르게 뽑기
+  if(DECK.sig!==deckSig() || deckLeft()<=0) refillDeck();   // 쿠폰 설정이 바뀌었거나 다 뽑았으면 새로 채움
+  let r=Math.floor(rand01()*deckLeft());
+  for(const [name,n] of Object.entries(DECK.left)){
+    if(r<n){ DECK.left[name]--; DECK.got[name]=(DECK.got[name]||0)+1; save('pb-deck',DECK); return name; }
+    r-=n;
+  }
+  DECK.lose--; DECK.gotLose++; save('pb-deck',DECK); return null;
+}
 function drawCoupon(number){ // 출력할 때 한 번만 추첨
-  const list=parseCoupons(S.coupons), r=rand01()*100; let acc=0, win=null;
-  for(const c of list){ acc+=c.p; if(r<acc){ win=c; break; } }
+  const name=drawFromDeck(), win=name?{name}:null;
   const rec=dayRec();
-  if(!win){ rec.l=(rec.l||0)+1; save('pb-stats',ST); return {state:'lose', loseText:S.couponLose==='1'?'아쉽지만 이번엔 꽝! 다음 기회에':''}; }
-  rec.w=rec.w||{}; rec.w[win.name]=(rec.w[win.name]||0)+1; save('pb-stats',ST);
+  if(!win){ rec.l=(rec.l||0)+1; ST.cp.lose=(ST.cp.lose||0)+1; save('pb-stats',ST); return {state:'lose', loseText:S.couponLose==='1'?'아쉽지만 이번엔 꽝! 다음 기회에':''}; }
+  rec.w=rec.w||{}; rec.w[win.name]=(rec.w[win.name]||0)+1;
   const d=new Date(), p=n=>String(n).padStart(2,'0'), ab='ABCDEFGHJKLMNPQRSTUVWXYZ';
   const code=`${p(d.getMonth()+1)}${p(d.getDate())}-${String(number).padStart(4,'0')}-${ab[Math.floor(rand01()*24)]}${Math.floor(rand01()*10)}`;
+  ST.cp.win[win.name]=(ST.cp.win[win.name]||0)+1;
+  ST.cp.log.push({t:Date.now(), name:win.name, code}); while(ST.cp.log.length>300) ST.cp.log.shift();
+  save('pb-stats',ST);
   return {state:'win', name:win.name, code, valid:S.couponValid||''};
 }
 let igCache={url:'',m:null};
@@ -1693,19 +1740,56 @@ function openAdmin(){
   renderFrameChips(); renderCustomList(); renderFailList(); $('failMsg').textContent='';
   $('webNote').hidden = !!NATIVE;
   document.querySelectorAll('[data-app]').forEach(e=>e.hidden=!NATIVE);
-  updCouponSum(); updSsInfo();
+  updCouponSum(); updSsInfo(); renderCouponStats();
   $('shareStat').textContent = (NATIVE && NATIVE.shareStatus)
     ? (NATIVE.shareStatus() ? '지금 태블릿 주소: '+NATIVE.shareStatus()+' (와이파이 연결됨)' : '⚠ 태블릿이 와이파이에 연결되어 있지 않아요')
     : '태블릿 앱에서만 동작해요';
   $('admin').hidden=false; $('admin').scrollTop=0;
 }
 function updCouponSum(){
-  const list=parseCoupons(draft.coupons), sum=list.reduce((t,c)=>t+c.p,0), el=$('cpSum');
+  const list=parseCoupons(draft.coupons), sum=list.reduce((t,c)=>t+c.p,0), el=$('cpSum'), pl=deckPlan(draft.coupons);
   el.style.color = sum>100 ? '#b03a2e' : '';
   el.textContent = !list.length ? '쿠폰이 없어요. "음료 1잔 무료, 10" 처럼 적어 주세요'
-    : sum>100 ? `확률 합계가 ${sum}%예요. 100% 이하로 줄여 주세요`
-    : list.map(c=>`${c.name} ${c.p}%`).join(' · ')+` · 꽝 ${Math.round((100-sum)*10)/10}%`;
+    : sum>100 ? `비율 합계가 ${sum}%예요. 100% 이하로 줄여 주세요`
+    : `추첨함 ${pl.size}장: ` + Object.entries(pl.cnt).map(([n,c])=>`${n} ${c}장`).join(' · ') + ` · 꽝 ${pl.lose}장`
+      + (draft.coupons.trim()!==String(S.coupons||'').trim() ? '  (저장하면 추첨함을 새로 채워요)' : '');
 }
+// 관리자: 쿠폰 현황 (이번 회차 추첨함 · 오늘 · 누적 · 최근 당첨 기록)
+function esc(s){ return String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c])); }
+function renderCouponStats(){
+  const box=$('cpStats'), cp=ST.cp, td=dayRec();
+  if(DECK.sig!==deckSig() && parseCoupons(S.coupons).length) refillDeck();
+  const pl=deckPlan(S.coupons), names=[...new Set([...Object.keys(pl.cnt), ...Object.keys(cp.win||{}), ...Object.keys(td.w||{})])];
+  if(!names.length){ box.innerHTML='<div class="note">쿠폰을 적고 저장하면 여기에 현황이 나와요.</div>'; return; }
+  const left=deckLeft(), used=DECK.total-left;
+  let h=`<h3>이번 추첨함 (${DECK.round||1}회차) · ${used} / ${DECK.total}장 뽑음 · 남은 쪽지 ${left}장</h3>
+    <table><tr><th>쿠폰</th><th>이번 회차 당첨</th><th>남은 장수</th><th>오늘</th><th>누적</th></tr>`;
+  const row=(label,total,got,lft,today,all)=>{
+    const w=total?Math.round(got/total*60):0;
+    return `<tr><td>${esc(label)}</td><td><span class="bar" style="width:${w}px"></span>${got} / ${total}</td><td>${lft}</td><td>${today}</td><td>${all}</td></tr>`; };
+  for(const n of names){
+    h+=row(n, pl.cnt[n]||0, DECK.got[n]||0, DECK.left[n]||0, (td.w||{})[n]||0, (cp.win||{})[n]||0);
+  }
+  h+=row('꽝', pl.lose, DECK.gotLose||0, DECK.lose||0, td.l||0, cp.lose||0);
+  h+='</table>';
+  const since=new Date(cp.since||Date.now());
+  h+=`<div class="note">누적은 ${since.getFullYear()}.${since.getMonth()+1}.${since.getDate()}부터 (쿠폰 통계 초기화 이후) 집계예요.</div>`;
+  const log=(cp.log||[]).slice(-50).reverse();
+  h+=`<h3>최근 당첨 기록 (쿠폰번호 확인용, 최근 50건)</h3>`;
+  h+= log.length ? `<div class="log">${log.map(l=>`<div><span>${fmtTime(l.t)}</span><b>${esc(l.name)}</b><code>${esc(l.code)}</code></div>`).join('')}</div>`
+                 : '<div class="note">아직 당첨 기록이 없어요.</div>';
+  box.innerHTML=h;
+}
+$('cpRefill').onclick=()=>{
+  if(!confirm('추첨함을 다시 채울까요?\n지금 회차에 남은 쪽지는 버리고, 쿠폰 설정대로 처음부터 새로 시작해요.\n(지금까지의 당첨 통계는 그대로 남아요)')) return;
+  refillDeck(); renderCouponStats(); admMsg(`추첨함을 새로 채웠어요 (${DECK.round}회차).`, true);
+};
+$('cpReset').onclick=()=>{
+  if(!confirm('쿠폰 통계를 모두 지울까요?\n오늘·누적 당첨 수와 당첨 기록이 사라져요. 되돌릴 수 없어요.\n(추첨함은 그대로예요)')) return;
+  ST.cp={win:{}, lose:0, since:Date.now(), log:[]};
+  for(const k of Object.keys(ST.hist||{})){ delete ST.hist[k].w; delete ST.hist[k].l; }
+  save('pb-stats',ST); renderCouponStats(); updStats(); admMsg('쿠폰 통계를 초기화했어요.', true);
+};
 async function updSsInfo(){
   const name=await idbGet('ssVideoName'), v=$('ssPrev');
   $('ssInfo').textContent = name ? '저장된 동영상: '+name : '저장된 동영상이 없어요';
@@ -1882,6 +1966,7 @@ $('admSave').onclick=async ()=>{
   if(!save('pb-settings', S)){ admMsg('저장 공간이 부족해요. 로고를 더 작은 이미지로 바꿔 주세요'); return; }
   await loadLogo(); refreshIdle(); applyMirror();
   if(S.shareOn!=='1' && NATIVE && NATIVE.shareClear) NATIVE.shareClear();
+  if(deckSig()!==DECK.sig && parseCoupons(S.coupons).length) refillDeck();   // 쿠폰 설정을 바꾸면 추첨함 새로 채우기
   $('ssPrev').pause();
   $('admin').hidden=true; show('idle');
   if(camChanged) startCamera();
